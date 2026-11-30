@@ -223,7 +223,7 @@ def main():
         primeiro_back_s=("first_back_s", "median"),
         placas_15=("plates_me_15", "mean"),
     ).round(1).to_string())
-    print("\nManda o arquivo data/deep_15.csv para o Claude analisar.")
+    print("\nPróximo passo: python analysis.py")
 
 
 if __name__ == "__main__":

@@ -208,7 +208,7 @@
     "parts": [
       {
         "key": "cd_15",
-        "label": "CS à frente do adversário",
+        "label": "CS",
         "value": 584.0,
         "lo": 338.6,
         "hi": 860.5,
@@ -216,7 +216,7 @@
       },
       {
         "key": "kg_diff",
-        "label": "Ouro dos abates",
+        "label": "Ouro de abates",
         "value": 408.5,
         "lo": 53.7,
         "hi": 792.9,
@@ -232,7 +232,7 @@
       },
       {
         "key": "pl_diff",
-        "label": "Placas de torre (você vs. adversário)",
+        "label": "Placas (minhas)",
         "value": 143.6,
         "lo": 38.6,
         "hi": 261.9,
@@ -240,7 +240,7 @@
       },
       {
         "key": "tpl_diff",
-        "label": "Placas do time na rota inferior",
+        "label": "Placas do time",
         "value": 31.8,
         "lo": -12.0,
         "hi": 94.8,
@@ -248,7 +248,7 @@
       },
       {
         "key": "rest",
-        "label": "Resto (passivo, objetivos, não explicado)",
+        "label": "Não explicado",
         "value": 81.8,
         "lo": -47.9,
         "hi": 212.5,
@@ -258,94 +258,144 @@
   },
   "early": {
     "kill_by_5": {
+      "label": "Abate até o min 5 (% das partidas)",
+      "stat": "mean",
       "eu": 38.89,
       "ref": 66.88,
+      "eu_lo": 22.22,
+      "eu_hi": 55.56,
+      "ref_lo": 59.87,
+      "ref_hi": 73.89,
       "diff_ref_minus_eu": 27.99,
       "ci_lo": 9.64,
       "ci_hi": 44.84,
-      "clear": true,
-      "label": "Abate até o min 5 (% das partidas)"
+      "clear": true
     },
     "death_by_5": {
+      "label": "Morte até o min 5 (% das partidas)",
+      "stat": "mean",
       "eu": 30.56,
       "ref": 60.51,
+      "eu_lo": 16.67,
+      "eu_hi": 44.44,
+      "ref_lo": 52.87,
+      "ref_hi": 68.15,
       "diff_ref_minus_eu": 29.95,
-      "ci_lo": 12.42,
-      "ci_hi": 45.75,
-      "clear": true,
-      "label": "Morte até o min 5 (% das partidas)"
+      "ci_lo": 13.11,
+      "ci_hi": 46.8,
+      "clear": true
     },
     "cd_5": {
+      "label": "CS à frente do adversário no min 5",
+      "stat": "mean",
       "eu": -2.17,
       "ref": 4.94,
+      "eu_lo": -5.03,
+      "eu_hi": 0.53,
+      "ref_lo": 3.41,
+      "ref_hi": 6.34,
       "diff_ref_minus_eu": 7.1,
-      "ci_lo": 4.1,
-      "ci_hi": 10.16,
-      "clear": true,
-      "label": "CS à frente do adversário no min 5"
+      "ci_lo": 4.05,
+      "ci_hi": 10.15,
+      "clear": true
     },
     "xd_5": {
+      "label": "XP à frente do adversário no min 5",
+      "stat": "mean",
       "eu": -51.28,
       "ref": 96.8,
+      "eu_lo": -130.81,
+      "eu_hi": 28.61,
+      "ref_lo": 49.17,
+      "ref_hi": 146.76,
       "diff_ref_minus_eu": 148.08,
-      "ci_lo": 54.78,
-      "ci_hi": 238.63,
-      "clear": true,
-      "label": "XP à frente do adversário no min 5"
+      "ci_lo": 52.07,
+      "ci_hi": 240.52,
+      "clear": true
     },
     "wards_me_15": {
+      "label": "Sentinelas colocadas até o min 15",
+      "stat": "mean",
       "eu": 4.17,
       "ref": 8.86,
+      "eu_lo": 3.91,
+      "eu_hi": 4.43,
+      "ref_lo": 7.94,
+      "ref_hi": 9.81,
       "diff_ref_minus_eu": 4.69,
-      "ci_lo": 3.71,
+      "ci_lo": 3.72,
       "ci_hi": 5.7,
-      "clear": true,
-      "label": "Sentinelas colocadas até o min 15"
+      "clear": true
     },
     "wardkills_me_15": {
+      "label": "Sentinelas destruídas até o min 15",
+      "stat": "mean",
       "eu": 0.94,
       "ref": 1.81,
+      "eu_lo": 0.6,
+      "eu_hi": 1.34,
+      "ref_lo": 1.56,
+      "ref_hi": 2.08,
       "diff_ref_minus_eu": 0.87,
-      "ci_lo": 0.41,
+      "ci_lo": 0.43,
       "ci_hi": 1.31,
-      "clear": true,
-      "label": "Sentinelas destruídas até o min 15"
+      "clear": true
     },
     "kd_net_15": {
+      "label": "Abates − mortes até o min 15",
+      "stat": "mean",
       "eu": 0.4,
       "ref": 1.06,
+      "eu_lo": -0.69,
+      "eu_hi": 1.57,
+      "ref_lo": 0.49,
+      "ref_hi": 1.62,
       "diff_ref_minus_eu": 0.66,
-      "ci_lo": -0.6,
-      "ci_hi": 1.87,
-      "clear": false,
-      "label": "Abates − mortes até o min 15"
+      "ci_lo": -0.62,
+      "ci_hi": 1.85,
+      "clear": false
     },
     "pl_diff": {
+      "label": "Placas: eu − adversário (até o min 15)",
+      "stat": "mean",
       "eu": -0.23,
       "ref": 1.32,
+      "eu_lo": -1.26,
+      "eu_hi": 0.74,
+      "ref_lo": 0.83,
+      "ref_hi": 1.79,
       "diff_ref_minus_eu": 1.55,
-      "ci_lo": 0.51,
-      "ci_hi": 2.67,
-      "clear": true,
-      "label": "Placas: você − adversário (até o min 15)"
+      "ci_lo": 0.45,
+      "ci_hi": 2.6,
+      "clear": true
     },
     "first_kill_s": {
-      "eu": 356.0,
-      "ref": 195.5,
-      "diff_ref_minus_eu": -133.51,
-      "ci_lo": -213.64,
-      "ci_hi": -53.8,
-      "clear": true,
-      "label": "Segundo do primeiro abate (mediana, só quem teve)"
+      "label": "Primeiro abate, em segundos (mediana, só partidas com abate)",
+      "stat": "median",
+      "eu": 355.96,
+      "ref": 195.53,
+      "eu_lo": 213.64,
+      "eu_hi": 516.7,
+      "ref_lo": 177.89,
+      "ref_hi": 222.65,
+      "diff_ref_minus_eu": -160.44,
+      "ci_lo": -303.59,
+      "ci_hi": -15.17,
+      "clear": true
     },
     "first_back_s": {
-      "eu": 216.6,
+      "label": "Primeiro back, em segundos (mediana)",
+      "stat": "median",
+      "eu": 216.57,
       "ref": 195.6,
-      "diff_ref_minus_eu": -20.24,
-      "ci_lo": -41.71,
-      "ci_hi": -0.73,
-      "clear": true,
-      "label": "Segundo do primeiro back"
+      "eu_lo": 192.4,
+      "eu_hi": 234.15,
+      "ref_lo": 179.49,
+      "ref_hi": 200.74,
+      "diff_ref_minus_eu": -20.97,
+      "ci_lo": -49.79,
+      "ci_hi": 3.27,
+      "clear": false
     }
   },
   "table": {
@@ -363,8 +413,8 @@
       "eu": 111.71,
       "ref": 126.34,
       "diff_ref_minus_eu": 14.63,
-      "ci_lo": 9.41,
-      "ci_hi": 19.47,
+      "ci_lo": 9.68,
+      "ci_hi": 19.84,
       "clear": true
     },
     "gd_15": {
@@ -372,8 +422,8 @@
       "eu": -149.86,
       "ref": 1152.4,
       "diff_ref_minus_eu": 1302.25,
-      "ci_lo": 688.09,
-      "ci_hi": 1906.14,
+      "ci_lo": 682.15,
+      "ci_hi": 1917.26,
       "clear": true
     },
     "xd_15": {
@@ -381,8 +431,8 @@
       "eu": -162.49,
       "ref": 445.63,
       "diff_ref_minus_eu": 608.11,
-      "ci_lo": 258.74,
-      "ci_hi": 964.84,
+      "ci_lo": 262.17,
+      "ci_hi": 959.88,
       "clear": true
     },
     "kills_me_15": {
@@ -390,8 +440,8 @@
       "eu": 3.6,
       "ref": 4.73,
       "diff_ref_minus_eu": 1.13,
-      "ci_lo": 0.22,
-      "ci_hi": 1.99,
+      "ci_lo": 0.15,
+      "ci_hi": 2.05,
       "clear": true
     },
     "deaths_me_10": {
@@ -399,8 +449,8 @@
       "eu": 1.51,
       "ref": 2.09,
       "diff_ref_minus_eu": 0.57,
-      "ci_lo": 0.13,
-      "ci_hi": 1.02,
+      "ci_lo": 0.12,
+      "ci_hi": 1.01,
       "clear": true
     },
     "deaths_me_15": {
@@ -408,7 +458,7 @@
       "eu": 3.2,
       "ref": 3.67,
       "diff_ref_minus_eu": 0.47,
-      "ci_lo": -0.08,
+      "ci_lo": -0.09,
       "ci_hi": 1.01,
       "clear": false
     },
@@ -417,8 +467,8 @@
       "eu": 47.42,
       "ref": 55.42,
       "diff_ref_minus_eu": 8.0,
-      "ci_lo": 2.38,
-      "ci_hi": 13.59,
+      "ci_lo": 2.4,
+      "ci_hi": 13.53,
       "clear": true
     },
     "damage_per_min": {
@@ -426,8 +476,8 @@
       "eu": 919.44,
       "ref": 1159.61,
       "diff_ref_minus_eu": 240.16,
-      "ci_lo": 95.87,
-      "ci_hi": 382.64,
+      "ci_lo": 102.09,
+      "ci_hi": 381.0,
       "clear": true
     },
     "gold_per_min": {
@@ -435,8 +485,8 @@
       "eu": 493.52,
       "ref": 569.04,
       "diff_ref_minus_eu": 75.52,
-      "ci_lo": 44.13,
-      "ci_hi": 107.63,
+      "ci_lo": 41.78,
+      "ci_hi": 106.96,
       "clear": true
     },
     "vision_score": {
@@ -444,8 +494,8 @@
       "eu": 15.86,
       "ref": 24.94,
       "diff_ref_minus_eu": 9.08,
-      "ci_lo": 5.81,
-      "ci_hi": 12.41,
+      "ci_lo": 5.64,
+      "ci_hi": 12.32,
       "clear": true
     }
   },
@@ -457,6 +507,7 @@
     "12": 0.694,
     "15": 0.739
   },
+  "n_unique_matches": 232,
   "lane_lead_min8": {
     "ahead_300": {
       "n": 103,
@@ -478,5 +529,55 @@
   "winrate": {
     "eu": 0.556,
     "ref": 0.567
+  },
+  "per_player": {
+    "Ref_A": {
+      "n": 26,
+      "mean": 1219.6,
+      "median": 828.0,
+      "lo": 553.8,
+      "hi": 1892.0,
+      "winrate": 0.556
+    },
+    "Ref_B": {
+      "n": 36,
+      "mean": 987.7,
+      "median": 1163.5,
+      "lo": 220.5,
+      "hi": 1709.1,
+      "winrate": 0.472
+    },
+    "Ref_C": {
+      "n": 27,
+      "mean": 1902.3,
+      "median": 1916.0,
+      "lo": 882.2,
+      "hi": 2813.0,
+      "winrate": 0.667
+    },
+    "Ref_D": {
+      "n": 31,
+      "mean": 750.8,
+      "median": 504.0,
+      "lo": 140.2,
+      "hi": 1353.6,
+      "winrate": 0.548
+    },
+    "Ref_E": {
+      "n": 36,
+      "mean": 1051.9,
+      "median": 1097.5,
+      "lo": 450.0,
+      "hi": 1694.6,
+      "winrate": 0.611
+    },
+    "eu": {
+      "n": 35,
+      "mean": -149.9,
+      "median": -176.0,
+      "lo": -650.6,
+      "hi": 354.1,
+      "winrate": 0.556
+    }
   }
 }

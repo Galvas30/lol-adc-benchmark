@@ -1,11 +1,12 @@
 """
-Análise final do projeto: benchmark de ADC (eu vs. jogadores de referência).
+Análise final: benchmark de ADC (eu vs. jogadores de referência).
 
 Lê os CSVs gerados pelo pipeline e produz:
     figures/fig1_gold_curve.png      diferença de ouro minuto a minuto
-    figures/fig2_decomposition.png   de onde vem a diferença de ouro aos 15 min
-    figures/fig3_early_game.png      como as primeiras trocas diferem
-    results.json                     todos os números citados no README
+    figures/fig2_decomposition.png   de onde vem a diferença de ouro aos 15 min (cascata)
+    figures/fig3_early_game.png      primeiras trocas
+    figures/fig4_per_player.png      espalhamento por jogador (a média esconde muita coisa)
+    results.json                     todos os números citados no README e na página
 
 Entradas (geradas por build_db.py e deep_dive.py):
     data/matches_BOTTOM.csv
@@ -15,13 +16,14 @@ Uso:
     python analysis.py
     python analysis.py --data-dir data --out-dir figures
 
-Decisões de análise (documentadas no README):
-  - Partidas "espelhadas" (dois jogadores de referência na mesma rota, um contra o
-    outro) são removidas: as linhas são o espelho uma da outra e distorcem a média.
-  - Todas as incertezas são intervalos de confiança de 95% por bootstrap.
-  - A decomposição do ouro é uma regressão linear (diferença de ouro aos 15 min ~
-    CS, ouro de abates, assistências, placas) seguida de uma decomposição tipo
-    Oaxaca-Blinder: contribuição = coeficiente x diferença média entre os grupos.
+Decisões de análise (explicadas no README):
+  - Partidas "espelhadas" (dois jogadores de referência um contra o outro) saem da
+    comparação: as linhas são o espelho uma da outra e distorcem a média.
+  - Incerteza = intervalo de confiança de 95% por bootstrap, reamostrando partidas.
+    Métricas resumidas por mediana usam bootstrap da mediana (não da média).
+  - Decomposição do ouro: regressão linear (diferença de ouro aos 15 min ~ CS, ouro de
+    abates, assistências, placas) + decomposição tipo Oaxaca-Blinder:
+    contribuição = coeficiente x diferença média entre os grupos.
 """
 
 import argparse
@@ -38,14 +40,15 @@ import pandas as pd  # noqa: E402
 SEED = 7
 N_BOOT = 3000
 MINUTES = list(range(1, 16))
+MEDIAN_METRICS = ("first_kill_s", "first_back_s")
 
-# Paleta de referência (validada para daltonismo): série 1 = azul, série 2 = laranja
-SURFACE, INK, INK2, MUTED = "#fcfcfb", "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS = "#e1e0d9", "#c3c2b7"
-C_EU, C_REF = "#2a78d6", "#eb6834"
+# Paleta: "eu" em azul, referência em âmbar (ouro). Par seguro para daltonismo.
+SURFACE, INK, INK2, MUTED = "#ffffff", "#16161a", "#4a4a52", "#6c6c75"
+GRID, AXIS = "#e3e6ea", "#c2c6cc"
+C_EU, C_REF, C_REST = "#2f5bd3", "#c7880f", "#a3a7ae"
 
 plt.rcParams.update({
-    "font.family": "DejaVu Sans",
+    "font.family": ["Segoe UI", "DejaVu Sans"],
     "axes.edgecolor": AXIS, "axes.labelcolor": INK2,
     "xtick.color": MUTED, "ytick.color": MUTED,
     "axes.spines.top": False, "axes.spines.right": False,
@@ -55,9 +58,13 @@ plt.rcParams.update({
 def pt(v, dec=0, sign=False):
     """Formata número no padrão brasileiro (1.234,5)."""
     s = f"{abs(v):,.{dec}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    if v < 0:
+    if v < 0 and s.strip("0,") != "":
         return "−" + s
     return ("+" + s) if sign else s
+
+
+def ref_label(player):
+    return "Eu" if player == "eu" else player.replace("Ref_", "Ref. ")
 
 
 # ---------------------------------------------------------------- dados
@@ -79,6 +86,11 @@ def load(data_dir):
 
 
 # ---------------------------------------------------------------- estatística
+def _clean(x):
+    x = np.asarray(x, float)
+    return x[~np.isnan(x)]
+
+
 def boot_means(arr, rng):
     """Médias bootstrap por coluna (ignora NaN). arr: (n, k) -> (N_BOOT, k)."""
     n = arr.shape[0]
@@ -86,14 +98,20 @@ def boot_means(arr, rng):
     return np.nanmean(arr[idx], axis=1)
 
 
-def boot_diff(a, b, rng):
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    a, b = a[~np.isnan(a)], b[~np.isnan(b)]
-    diffs = [rng.choice(a, len(a)).mean() - rng.choice(b, len(b)).mean() for _ in range(N_BOOT)]
+def boot_diff(a, b, rng, stat=np.mean):
+    """IC 95% de stat(a) - stat(b), reamostrando cada grupo."""
+    a, b = _clean(a), _clean(b)
+    diffs = [stat(rng.choice(a, len(a))) - stat(rng.choice(b, len(b))) for _ in range(N_BOOT)]
     return np.percentile(diffs, [2.5, 97.5])
 
 
+def boot_ci(a, rng, stat=np.mean):
+    a = _clean(a)
+    return np.percentile([stat(rng.choice(a, len(a))) for _ in range(N_BOOT)], [2.5, 97.5])
+
+
 def auc(x, y):
+    """Área sob a curva ROC via soma de postos (Mann-Whitney)."""
     s = pd.DataFrame({"x": x, "y": y}).dropna()
     r = s.x.rank()
     n1, n0 = (s.y == 1).sum(), (s.y == 0).sum()
@@ -102,11 +120,11 @@ def auc(x, y):
 
 FEATS = ["cd_15", "kg_diff", "a_diff", "pl_diff", "tpl_diff"]
 FEAT_LABELS = {
-    "cd_15": "CS à frente do adversário",
-    "kg_diff": "Ouro dos abates",
-    "pl_diff": "Placas de torre (você vs. adversário)",
+    "cd_15": "CS",
+    "kg_diff": "Ouro de abates",
+    "pl_diff": "Placas (minhas)",
     "a_diff": "Assistências",
-    "tpl_diff": "Placas do time na rota inferior",
+    "tpl_diff": "Placas do time",
 }
 
 
@@ -124,117 +142,180 @@ def decompose(e, r):
 # ---------------------------------------------------------------- gráficos
 def base_fig(figsize, title, subtitle, note):
     fig = plt.figure(figsize=figsize, dpi=160, facecolor=SURFACE)
-    fig.text(0.055, 0.955, title, fontsize=15, fontweight="bold", color=INK, va="top")
-    fig.text(0.055, 0.905, subtitle, fontsize=10.5, color=INK2, va="top")
+    fig.text(0.055, 0.955, title, fontsize=16, fontweight="bold", color=INK, va="top")
+    fig.text(0.055, 0.895, subtitle, fontsize=10.5, color=INK2, va="top")
     fig.text(0.055, 0.025, note, fontsize=8.5, color=MUTED, va="bottom")
     return fig
 
 
-def style_axes(ax):
+def style_axes(ax, grid="y"):
     ax.set_facecolor(SURFACE)
-    ax.grid(axis="y", color=GRID, lw=0.8)
+    ax.grid(axis=grid, color=GRID, lw=0.8)
     ax.set_axisbelow(True)
     ax.tick_params(length=0, labelsize=9.5)
     for s in ("left", "bottom"):
         ax.spines[s].set_color(AXIS)
 
 
-def fig_curve(res, out, n_eu, n_ref):
-    c = res["curve"]
+def fig_curve(res, out):
+    c, n = res["curve"], res["n"]
     x = np.array(MINUTES)
+    fc = res["first_clear_minute"]
     fig = base_fig(
         (10, 5.8),
-        f"A diferença de ouro se abre aos poucos e fica clara a partir do minuto {res['first_clear_minute']}",
-        "Diferença média de ouro contra o ADC inimigo, minuto a minuto (faixa = intervalo de confiança de 95%)",
-        f"{n_eu} partidas suas; {n_ref} partidas de 5 jogadores de referência (partidas espelhadas removidas).",
+        f"Até o minuto {fc - 1} a rota é equilibrada. Depois, a diferença só cresce",
+        "Ouro a mais que o ADC inimigo, média por minuto · faixas = IC 95%",
+        f"{n['eu']} partidas minhas · {n['ref']} partidas de 5 ADCs de elite do BR (sem partidas espelhadas) · Riot API",
     )
-    ax = fig.add_axes([0.075, 0.115, 0.86, 0.69])
+    ax = fig.add_axes([0.085, 0.12, 0.80, 0.68])
     style_axes(ax)
-    for key, color, name in (("eu", C_EU, "Você"), ("ref", C_REF, "Referência")):
-        m = np.array(c[f"{key}_mean"]); lo = np.array(c[f"{key}_lo"]); hi = np.array(c[f"{key}_hi"])
-        ax.fill_between(x, lo, hi, color=color, alpha=0.13, lw=0)
-        ax.plot(x, m, color=color, lw=2, marker="o", ms=4, mec=SURFACE, mew=1.2, label=name, zorder=3)
-        ax.text(15.35, m[-1], f"{name}\n{pt(m[-1], 0, True)}", color=INK, fontsize=10, fontweight="bold",
-                va="center", ha="left")
+    ax.axvspan(fc - 0.5, 15.2, color=GRID, alpha=0.28, lw=0, zorder=0)
+    ax.text(fc - 0.35, -830, f"a partir do min {fc}, a diferença é clara (IC 95% exclui o zero)",
+            fontsize=8.8, color=INK2, va="bottom")
+    ends = {}
+    for key, color, name in (("eu", C_EU, "Eu"), ("ref", C_REF, "Referência")):
+        m, lo, hi = (np.array(c[f"{key}_{s}"]) for s in ("mean", "lo", "hi"))
+        ax.fill_between(x, lo, hi, color=color, alpha=0.12, lw=0)
+        ax.plot(x, m, color=color, lw=2.4, zorder=3, solid_capstyle="round")
+        ax.plot(x[-1], m[-1], "o", color=color, ms=6, zorder=4)
+        ax.text(15.35, m[-1], f"{name}  {pt(m[-1], 0, True)}", color=color, fontsize=10.5,
+                fontweight="bold", va="center")
+        ends[key] = m[-1]
+    # colchete com a diferença aos 15 min
+    bx = 17.9
+    ax.annotate("", xy=(bx, ends["ref"]), xytext=(bx, ends["eu"]),
+                arrowprops=dict(arrowstyle="|-|,widthA=0.35,widthB=0.35", color=INK2, lw=1))
+    ax.text(bx + 0.2, (ends["ref"] + ends["eu"]) / 2, f"{pt(c['gap'][-1])}\nde diferença",
+            fontsize=10, color=INK, fontweight="bold", va="center")
     ax.axhline(0, color=AXIS, lw=1.2, zorder=2)
-    fc = res["first_clear_minute"]
-    ax.axvline(fc, color=MUTED, lw=0.9, zorder=1)
-    ax.text(fc + 0.2, 1650, "a partir daqui o intervalo de confiança\nda diferença (referência − você) exclui o zero",
-            fontsize=9, color=INK2, va="top")
-    ax.set_xlim(0.6, 17.6)
-    ax.set_ylim(-900, 1700)
+    ax.set_xlim(0.6, 19.8)
+    ax.set_ylim(-900, 1600)
     ax.set_xticks(MINUTES)
+    ax.spines["bottom"].set_bounds(1, 15)
     ax.set_xlabel("Minuto de jogo", fontsize=10)
-    ax.set_ylabel("Ouro a mais que o ADC inimigo", fontsize=10)
-    ax.yaxis.set_major_formatter(lambda v, _: pt(v))
-    ax.legend(loc="upper left", frameon=False, fontsize=10, labelcolor=INK)
+    ax.yaxis.set_major_formatter(lambda v, _: pt(v, 0, v > 0))
     fig.savefig(out, facecolor=SURFACE)
     plt.close(fig)
 
 
 def fig_decomp(res, out):
     d = res["decomposition"]
-    items = sorted(d["parts"], key=lambda p: (p["key"] == "rest", -p["value"]))
+    parts = sorted(d["parts"], key=lambda p: (p["key"] == "rest", -p["value"]))
     gap = d["gap_total"]
     cs_kill = sum(p["value"] for p in d["parts"] if p["key"] in ("cd_15", "kg_diff"))
     fig = base_fig(
-        (10, 5.4),
-        f"CS e abates explicam cerca de {round(100 * cs_kill / gap)}% da diferença de ouro aos 15 minutos",
-        f"De onde vêm os {pt(gap)} de ouro a mais dos jogadores de referência (barra de erro = IC 95%)",
-        f"Regressão linear (R² = {pt(d['r2'], 2)}) + decomposição das médias; n = {res['n']['eu']} + {res['n']['ref']} partidas.",
+        (10, 5.6),
+        f"CS e abates explicam {round(100 * cs_kill / gap)}% da diferença de ouro aos 15 minutos",
+        f"Como se somam os {pt(gap)} de ouro a mais da referência · entre colchetes, IC 95%",
+        f"Regressão linear (R² = {pt(d['r2'], 2)}, n = {d['n_rows']}) + decomposição das médias. "
+        "Mostra associação, não causa.",
     )
-    ax = fig.add_axes([0.34, 0.13, 0.62, 0.67])
+    ax = fig.add_axes([0.07, 0.17, 0.90, 0.63])
     style_axes(ax)
-    ax.grid(axis="y", visible=False)
-    ax.grid(axis="x", color=GRID, lw=0.8)
-    y = np.arange(len(items))[::-1]
-    for yi, p in zip(y, items):
-        color = AXIS if p["key"] == "rest" else C_EU
-        ax.barh(yi, p["value"], height=0.5, color=color, zorder=3)
-        ax.errorbar(p["value"], yi, xerr=[[p["value"] - p["lo"]], [p["hi"] - p["value"]]],
-                    color=INK2, lw=1.2, capsize=3, zorder=4)
-        ax.text(max(p["hi"], p["value"]) + 25, yi, f"{pt(p['value'], 0, True)}  ({round(100 * p['value'] / gap)}%)",
-                va="center", fontsize=10, color=INK)
-    ax.axvline(0, color=AXIS, lw=1.2, zorder=2)
-    ax.set_yticks(y)
-    ax.set_yticklabels([p["label"] for p in items], fontsize=10.5, color=INK)
-    ax.set_xlim(-150, 1250)
-    ax.xaxis.set_major_formatter(lambda v, _: pt(v))
-    ax.set_xlabel("Ouro explicado aos 15 minutos", fontsize=10)
+    labels = [("Não explicado" if p["key"] == "rest" else FEAT_LABELS[p["key"]]) for p in parts] + ["Total"]
+    bottom = 0.0
+    for i, p in enumerate(parts):
+        v = p["value"]
+        color = C_REST if p["key"] == "rest" else C_REF
+        ax.bar(i, v, bottom=bottom, width=0.62, color=color, zorder=3)
+        if i:
+            ax.plot([i - 1 + 0.31, i - 0.31], [bottom, bottom], color=MUTED, lw=0.8, ls=(0, (2, 2)), zorder=2)
+        top = bottom + max(v, 0)
+        ax.text(i, top + 25, f"{pt(v, 0, True)}", ha="center", va="bottom", fontsize=11,
+                fontweight="bold", color=INK)
+        ax.text(i, top + 110, f"{round(100 * v / gap)}%", ha="center", va="bottom", fontsize=9, color=INK2)
+        ax.text(i, -95, f"[{pt(p['lo'])}; {pt(p['hi'])}]", ha="center", va="top", fontsize=8.3, color=MUTED)
+        bottom += v
+    n = len(parts)
+    ax.plot([n - 1 + 0.31, n - 0.31], [bottom, bottom], color=MUTED, lw=0.8, ls=(0, (2, 2)), zorder=2)
+    ax.bar(n, gap, width=0.62, color=INK, zorder=3)
+    ax.text(n, gap + 25, pt(gap), ha="center", va="bottom", fontsize=11, fontweight="bold", color=INK)
+    ax.axhline(0, color=AXIS, lw=1.2, zorder=2)
+    ax.set_xticks(range(n + 1))
+    ax.set_xticklabels(labels, fontsize=10, color=INK)
+    ax.tick_params(axis="x", pad=26)
+    ax.set_ylim(-160, gap * 1.22)
+    ax.yaxis.set_major_formatter(lambda v, _: pt(v))
+    ax.spines["bottom"].set_visible(False)
     fig.savefig(out, facecolor=SURFACE)
     plt.close(fig)
 
 
 def fig_early(res, out):
-    e = res["early"]
-    panels = [("kill_by_5", "Partidas com abate\naté o minuto 5 (%)", 0),
-              ("death_by_5", "Partidas com morte\naté o minuto 5 (%)", 0),
-              ("cd_5", "CS à frente do adversário\nno minuto 5", 1),
-              ("wards_me_15", "Sentinelas colocadas\naté o minuto 15", 1)]
+    e, n = res["early"], res["n"]
+    panels = [("kill_by_5", "Partidas com abate\naté o min 5", "%"),
+              ("death_by_5", "Partidas com morte\naté o min 5", "%"),
+              ("cd_5", "CS à frente do\nadversário no min 5", ""),
+              ("wards_me_15", "Sentinelas colocadas\naté o min 15", "")]
     fig = base_fig(
         (10, 6.0),
-        "Eles trocam mais cedo, ficam na frente no CS e usam o dobro de sentinelas",
-        "Primeiros minutos da rota, você vs. jogadores de referência",
-        f"{res['n']['eu']} partidas suas; {res['n']['ref']} de referência. Médias; diferenças com IC 95% no README.",
+        "Eles trocam mais cedo, saem na frente no CS e usam o dobro de sentinelas",
+        "Primeiros minutos da rota, eu vs. referência · traço = IC 95% da média",
+        f"{n['eu']} partidas minhas · {n['ref']} de referência. Diferenças com IC no README.",
     )
-    axes = fig.subplots(1, 4, gridspec_kw={"left": 0.05, "right": 0.97, "top": 0.74, "bottom": 0.16, "wspace": 0.35})
-    for ax, (key, title, dec) in zip(axes, panels):
+    axes = fig.subplots(1, 4, gridspec_kw={"left": 0.05, "right": 0.97, "top": 0.72, "bottom": 0.14, "wspace": 0.35})
+    for ax, (key, title, unit) in zip(axes, panels):
         style_axes(ax)
         ax.grid(axis="y", visible=False)
-        vals = [e[key]["eu"], e[key]["ref"]]
-        ax.bar([0, 1], vals, width=0.62, color=[C_EU, C_REF], zorder=3)
-        lo, hi = min(0, min(vals)), max(0, max(vals))
-        pad = (hi - lo) * 0.18
+        m = e[key]
+        vals = [m["eu"], m["ref"]]
+        los, his = [m["eu_lo"], m["ref_lo"]], [m["eu_hi"], m["ref_hi"]]
+        ax.bar([0, 1], vals, width=0.6, color=[C_EU, C_REF], zorder=3)
+        ax.errorbar([0, 1], vals, yerr=[np.subtract(vals, los), np.subtract(his, vals)],
+                    fmt="none", ecolor=INK2, elinewidth=1.1, capsize=0, zorder=4)
+        lo, hi = min(0, *los), max(0, *his)
+        pad = (hi - lo) * 0.16
         ax.set_ylim(lo - (pad if lo < 0 else 0), hi + pad)
         ax.axhline(0, color=AXIS, lw=1.2, zorder=2)
-        for xi, v in zip([0, 1], vals):
-            ax.text(xi, v + (pad * 0.25 if v >= 0 else -pad * 0.25), pt(v, dec, key == "cd_5"), ha="center",
-                    va="bottom" if v >= 0 else "top", fontsize=11, fontweight="bold", color=INK)
+        for xi, v, h, l in zip([0, 1], vals, his, los):
+            txt = pt(v, 0 if unit else 1, key == "cd_5") + unit
+            if v >= 0:
+                ax.text(xi, h + pad * 0.15, txt, ha="center", va="bottom", fontsize=11.5, fontweight="bold", color=INK)
+            else:
+                ax.text(xi, l - pad * 0.15, txt, ha="center", va="top", fontsize=11.5, fontweight="bold", color=INK)
         ax.set_xticks([0, 1])
-        ax.set_xticklabels(["Você", "Referência"], fontsize=9.5, color=INK2)
+        ax.set_xticklabels(["Eu", "Referência"], fontsize=9.5, color=INK2)
         ax.set_yticks([])
         ax.spines["left"].set_visible(False)
-        ax.set_title(title, fontsize=10, color=INK, loc="center", pad=10)
+        ax.set_title(title, fontsize=10.5, color=INK, loc="center", pad=12)
+    fig.savefig(out, facecolor=SURFACE)
+    plt.close(fig)
+
+
+def fig_per_player(res, data, out):
+    pp = res["per_player"]
+    order = sorted(pp, key=lambda k: pp[k]["mean"])
+    refs = [pp[k]["mean"] for k in pp if k != "eu"]
+    fig = base_fig(
+        (10, 5.4),
+        f"Entre as referências, a vantagem média aos 15 min vai de {pt(min(refs), 0, True)} a {pt(max(refs), 0, True)}",
+        "Diferença de ouro contra o ADC inimigo aos 15 min · ponto = partida, losango = média com IC 95%",
+        "Partidas espelhadas removidas. A média da referência é uma mistura de estilos bem diferentes.",
+    )
+    ax = fig.add_axes([0.10, 0.14, 0.86, 0.66])
+    style_axes(ax, grid="x")
+    ax.grid(axis="y", visible=False)
+    rng = np.random.default_rng(SEED)
+    for yi, player in enumerate(order):
+        color = C_EU if player == "eu" else C_REF
+        vals = _clean(data.loc[data.player == player, "gd_15"])
+        ax.scatter(vals, yi + rng.uniform(-0.18, 0.18, len(vals)), s=11, color=color, alpha=0.35, lw=0, zorder=3)
+        p = pp[player]
+        ax.plot([p["lo"], p["hi"]], [yi, yi], color=INK, lw=2, zorder=4, solid_capstyle="round")
+        ax.plot(p["mean"], yi, "D", color=color, mec=INK, mew=1.2, ms=8, zorder=5)
+        ax.text(6900, yi, f"{pt(p['mean'], 0, True)}  (n={p['n']})", va="center", fontsize=9.5,
+                color=INK, fontweight="bold" if player == "eu" else "normal")
+    ax.axvline(0, color=AXIS, lw=1.2, zorder=2)
+    ax.set_yticks(range(len(order)))
+    ax.set_yticklabels([ref_label(p) for p in order], fontsize=10.5, color=INK)
+    for lbl, player in zip(ax.get_yticklabels(), order):
+        if player == "eu":
+            lbl.set_color(C_EU); lbl.set_fontweight("bold")
+    ax.set_xlim(-5800, 8600)
+    ax.set_xticks(range(-4000, 6001, 2000))
+    ax.spines["bottom"].set_bounds(-5000, 6800)
+    ax.spines["left"].set_visible(False)
+    ax.xaxis.set_major_formatter(lambda v, _: pt(v, 0, v > 0))
     fig.savefig(out, facecolor=SURFACE)
     plt.close(fig)
 
@@ -279,7 +360,8 @@ def main():
     d = pd.concat([eu, ref]).dropna(subset=["gd_15"] + FEATS)
     e_, r_ = d[d.group == "eu"], d[d.group == "referencia"]
     beta, r2, contrib, rest, gap_total = decompose(e_, r_)
-    boots = {f: [] for f in FEATS}; boots["rest"] = []
+    boots = {f: [] for f in FEATS}
+    boots["rest"] = []
     for _ in range(1500):
         be_i = e_.iloc[rng.integers(0, len(e_), len(e_))]
         br_i = r_.iloc[rng.integers(0, len(r_), len(r_))]
@@ -291,7 +373,7 @@ def main():
     for f in FEATS + ["rest"]:
         v = rest if f == "rest" else contrib[f]
         lo, hi = np.percentile(boots[f], [2.5, 97.5])
-        parts.append({"key": f, "label": "Resto (passivo, objetivos, não explicado)" if f == "rest" else FEAT_LABELS[f],
+        parts.append({"key": f, "label": "Não explicado" if f == "rest" else FEAT_LABELS[f],
                       "value": round(float(v), 1), "lo": round(float(lo), 1), "hi": round(float(hi), 1),
                       "share_pct": round(100 * float(v) / gap_total, 1)})
     res["decomposition"] = {"gap_total": round(float(gap_total), 1), "r2": round(float(r2), 3), "n_rows": len(d),
@@ -303,20 +385,21 @@ def main():
     early_specs = {"kill_by_5": "Abate até o min 5 (% das partidas)", "death_by_5": "Morte até o min 5 (% das partidas)",
                    "cd_5": "CS à frente do adversário no min 5", "xd_5": "XP à frente do adversário no min 5",
                    "wards_me_15": "Sentinelas colocadas até o min 15", "wardkills_me_15": "Sentinelas destruídas até o min 15",
-                   "kd_net_15": "Abates − mortes até o min 15", "pl_diff": "Placas: você − adversário (até o min 15)",
-                   "first_kill_s": "Segundo do primeiro abate (mediana, só quem teve)", "first_back_s": "Segundo do primeiro back"}
+                   "kd_net_15": "Abates − mortes até o min 15", "pl_diff": "Placas: eu − adversário (até o min 15)",
+                   "first_kill_s": "Primeiro abate, em segundos (mediana, só partidas com abate)",
+                   "first_back_s": "Primeiro back, em segundos (mediana)"}
     early = {}
-    for k in early_specs:
+    for k, label in early_specs.items():
         a, b = eu[k].astype(float), ref[k].astype(float)
-        if k in ("first_kill_s", "first_back_s"):
-            lo, hi = boot_diff(b, a, rng)
-            early[k] = {"eu": round(float(a.median()), 1), "ref": round(float(b.median()), 1)}
-        else:
-            lo, hi = boot_diff(b, a, rng)
-            early[k] = {"eu": round(float(a.mean()), 2), "ref": round(float(b.mean()), 2)}
-        early[k].update({"diff_ref_minus_eu": round(float(b.mean() - a.mean()), 2),
-                         "ci_lo": round(float(lo), 2), "ci_hi": round(float(hi), 2),
-                         "clear": bool(lo > 0 or hi < 0), "label": early_specs[k]})
+        stat = np.median if k in MEDIAN_METRICS else np.mean  # IC da mesma estatística que é mostrada
+        lo, hi = boot_diff(b, a, rng, stat)
+        (elo, ehi), (rlo, rhi) = boot_ci(a, rng, stat), boot_ci(b, rng, stat)
+        va, vb = float(stat(_clean(a))), float(stat(_clean(b)))
+        early[k] = {"label": label, "stat": stat.__name__, "eu": round(va, 2), "ref": round(vb, 2),
+                    "eu_lo": round(float(elo), 2), "eu_hi": round(float(ehi), 2),
+                    "ref_lo": round(float(rlo), 2), "ref_hi": round(float(rhi), 2),
+                    "diff_ref_minus_eu": round(vb - va, 2),
+                    "ci_lo": round(float(lo), 2), "ci_hi": round(float(hi), 2), "clear": bool(lo > 0 or hi < 0)}
     res["early"] = early
 
     # 4) tabela geral de métricas (partida inteira / 15 min)
@@ -337,6 +420,7 @@ def main():
     # 5) o que prevê a vitória (1 linha por partida)
     d1 = deep.drop_duplicates("match_id")
     res["auc_gold_diff_by_minute"] = {str(m): round(auc(d1[f"gd_{m}"], d1.win), 3) for m in (3, 5, 8, 10, 12, 15)}
+    res["n_unique_matches"] = len(d1)
     ahead, behind = d1[d1.gd_8 > 300], d1[d1.gd_8 < -300]
     res["lane_lead_min8"] = {
         "ahead_300": {"n": len(ahead), "winrate": round(float(ahead.win.mean()), 3)},
@@ -346,11 +430,21 @@ def main():
     }
     res["winrate"] = {"eu": round(float(eu.win.mean()), 3), "ref": round(float(ref.win.mean()), 3)}
 
+    # 6) espalhamento por jogador (gd_15, sem partidas espelhadas)
+    both = pd.concat([eu, ref])
+    res["per_player"] = {}
+    for player, g in both.groupby("player"):
+        lo, hi = boot_ci(g.gd_15, rng)
+        res["per_player"][player] = {"n": int(g.gd_15.notna().sum()), "mean": round(float(g.gd_15.mean()), 1),
+                                     "median": round(float(g.gd_15.median()), 1), "lo": round(float(lo), 1),
+                                     "hi": round(float(hi), 1), "winrate": round(float(g.win.mean()), 3)}
+
     Path("results.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    fig_curve(res, out_dir / "fig1_gold_curve.png", res["n"]["eu"], res["n"]["ref"])
+    fig_curve(res, out_dir / "fig1_gold_curve.png")
     fig_decomp(res, out_dir / "fig2_decomposition.png")
     fig_early(res, out_dir / "fig3_early_game.png")
+    fig_per_player(res, both, out_dir / "fig4_per_player.png")
 
     print(f"Figuras em {out_dir}/ e números em results.json")
     print(f"Diferença clara a partir do minuto {first_clear}; R² da decomposição = {r2:.2f}")

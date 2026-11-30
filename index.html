@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onde eu perco a rota · benchmark de ADC</title>
+<meta name="description" content="36 partidas minhas de ADC contra 157 de cinco ADCs de elite do BR, minuto a minuto, com dados da Riot API.">
+<style>
+  :root {
+    --bg: #eef0f3; --ink: #16161a; --ink2: #4a4a52; --muted: #62646d;
+    --line: #e3e6ea; --axis: #c2c6cc; --eu: #2f5bd3; --ref: #c7880f; --rest: #a3a7ae;
+    --card: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 56px 22px 80px; }
+  .kicker { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.1; margin: 0 0 18px; letter-spacing: -.02em; }
+  h2 { font-size: 24px; line-height: 1.25; margin: 64px 0 8px; letter-spacing: -.01em; }
+  .lede { font-size: 20px; color: var(--ink2); max-width: 680px; }
+  .eu { color: var(--eu); font-weight: 600; } .ref { color: var(--ref); font-weight: 600; }
+  .sub { color: var(--ink2); margin: 0 0 18px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px;
+           background: var(--line); border: 1px solid var(--line); margin: 36px 0 8px; }
+  .stats div { background: var(--card); padding: 16px 18px; }
+  .stats b { display: block; font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stats span { font-size: 14px; color: var(--ink2); }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); padding: 18px 18px 10px; position: relative; }
+  figcaption { font-size: 13px; color: var(--muted); padding-top: 6px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; font-family: inherit; }
+  svg text { fill: var(--muted); font-size: 12px; }
+  .tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; font-size: 13px;
+         line-height: 1.45; padding: 8px 10px; border-radius: 4px; opacity: 0; transition: opacity .12s;
+         font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .toggle { display: inline-flex; border: 1px solid var(--axis); border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+  .toggle button { font: inherit; font-size: 13px; border: 0; background: transparent; padding: 4px 12px; cursor: pointer; color: var(--ink2); }
+  .toggle button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .toggle button:focus-visible { outline: 2px solid var(--eu); outline-offset: -2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--axis); padding: 6px 8px; }
+  td { border-bottom: 1px solid var(--line); padding: 8px; vertical-align: top; }
+  td.n, th.n { text-align: right; }
+  td small { color: var(--muted); }
+  .no { color: var(--muted); }
+  .wrap { overflow-x: auto; }
+  ul.notes { padding-left: 20px; } ul.notes li { margin-bottom: 8px; }
+  footer { margin-top: 72px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  a { color: var(--eu); }
+  @media (max-width: 640px) {
+    figure { overflow-x: auto; padding: 12px; }
+    figure svg { min-width: 600px; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .stats b { font-size: 24px; }
+  }
+  .err { background: #fff3cd; padding: 12px 16px; border: 1px solid #e7cf86; }
+</style>
+</head>
+<body>
+<main>
+  <p class="kicker">League of Legends · Riot API · Python · SQLite</p>
+  <h1>Onde eu perco a rota contra ADCs de elite</h1>
+  <p class="lede">Já joguei no tier 3 brasileiro e passei por Grão-Mestre e Desafiante. Eu <em>sentia</em> que perdia a rota, mas não sabia quando nem por quê. Então baixei <span id="n-eu">36</span> partidas minhas e <span id="n-ref">157</span> de cinco ADCs de elite do BR e medi minuto a minuto.</p>
+
+  <div class="stats" id="stats"></div>
+
+  <h2>A diferença não nasce num erro. Ela se acumula.</h2>
+  <p class="sub">Ouro a mais que o ADC inimigo, média por minuto. Passe o mouse (ou o dedo) para ver os valores.</p>
+  <figure>
+    <div class="toggle" role="group" aria-label="Estatística">
+      <button type="button" data-stat="mean" aria-pressed="true">Média (com IC 95%)</button>
+      <button type="button" data-stat="median" aria-pressed="false">Mediana</button>
+    </div>
+    <svg id="curve" viewBox="0 0 800 380" role="img" aria-label="Curva da diferença de ouro por minuto"></svg>
+    <div class="tip" id="tip"></div>
+    <figcaption id="curve-cap"></figcaption>
+  </figure>
+
+  <h2>De onde vêm os <span id="gap-title">1.302</span> de ouro</h2>
+  <p class="sub">Regressão linear da diferença aos 15 min, separada por fator. Isso mostra como as partes se somam, não o que causa o quê.</p>
+  <figure>
+    <svg id="decomp" viewBox="0 0 800 300" role="img" aria-label="Decomposição da diferença de ouro"></svg>
+    <figcaption id="decomp-cap"></figcaption>
+  </figure>
+
+  <h2>"A referência" não é uma pessoa</h2>
+  <p class="sub">Diferença de ouro aos 15 min por jogador: média e IC 95%. O pior dos cinco ainda fica na frente; eu fico no zero.</p>
+  <figure>
+    <svg id="players" viewBox="0 0 800 280" role="img" aria-label="Diferença de ouro aos 15 minutos por jogador"></svg>
+    <figcaption>Partidas espelhadas (duas referências na mesma rota) ficam de fora.</figcaption>
+  </figure>
+
+  <h2>Os primeiros minutos</h2>
+  <p class="sub">"Clara" quer dizer que o IC 95% da diferença não passa pelo zero. Sem correção para múltiplas comparações, então trate as de borda com cuidado.</p>
+  <div class="wrap"><table id="early"></table></div>
+
+  <h2>A partida inteira</h2>
+  <div class="wrap"><table id="table"></table></div>
+
+  <h2>O que eu tirei disso</h2>
+  <ul class="notes">
+    <li><b>Eu jogo a rota esperando.</b> Meu primeiro abate sai quase três minutos depois e eu morro menos no começo. Isso não vira vantagem: só deixa a rota parada enquanto eles somam CS, XP e placas.</li>
+    <li><b>Morrer cedo não é o problema deles.</b> A referência morre <em>mais</em> até o minuto 5, e mesmo assim o saldo de abates menos mortes aos 15 min não é diferente do meu. Trocar cedo parece valer o risco.</li>
+    <li><b>Visão é ferramenta de rota.</b> O dobro de sentinelas até o minuto 15. Meu palpite é controle de arbusto para trocar com segurança, mas os dados não separam isso de hábito de compra.</li>
+    <li><b>O que vou testar:</b> forçar a primeira troca no nível 2, comprar sentinela no primeiro back e medir de novo daqui a 40 partidas.</li>
+  </ul>
+
+  <h2>Limites</h2>
+  <ul class="notes">
+    <li>36 partidas minhas, cinco jogadores de referência. É um estudo de caso, não uma regra.</li>
+    <li>Jogadores de elite enfrentam lobbies mais fortes. A comparação mistura habilidade e nível do lobby.</li>
+    <li>Campeões e patches diferentes (eu: 16.8 a 16.19; eles: 16.18 a 16.20).</li>
+    <li>Regressão mostra associação. CS, abates e ouro andam juntos e se alimentam.</li>
+  </ul>
+
+  <footer>
+    Código, consultas SQL e método completo: <a href="https://github.com/Galvas30/lol-adc-benchmark">github.com/Galvas30/lol-adc-benchmark</a>.<br>
+    Este projeto não é endossado pela Riot Games. Riot Games e todas as propriedades associadas são marcas registradas da Riot Games, Inc.
+  </footer>
+</main>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const fmt = (v, dec = 0, sign = false) => {
+  const s = Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  if (v < 0 && Number(s.replace(/\./g, "").replace(",", ".")) !== 0) return "−" + s;
+  return (sign && v > 0 ? "+" : "") + s;
+};
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function el(tag, attrs = {}, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const scale = (d0, d1, r0, r1) => v => r0 + (v - d0) / (d1 - d0) * (r1 - r0);
+
+function stats(R) {
+  const t = R.table, e = R.early;
+  const items = [
+    [fmt(R.decomposition.gap_total), "de ouro de diferença aos 15 min"],
+    [`min ${R.first_clear_minute}`, "quando a diferença fica clara"],
+    [fmt(t.cs_per_min.diff_ref_minus_eu, 1, true), "CS por minuto a mais para eles"],
+    [mmss(e.first_kill_s.ref) + " × " + mmss(e.first_kill_s.eu), "primeiro abate (mediana): eles × eu"],
+  ];
+  document.getElementById("stats").innerHTML = items.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("");
+}
+
+function curve(R, stat) {
+  const svg = document.getElementById("curve"); svg.innerHTML = "";
+  const c = R.curve, W = 800, H = 380, m = { l: 52, r: 120, t: 14, b: 34 };
+  const x = scale(1, 15, m.l, W - m.r), y = scale(-900, 1600, H - m.b, m.t);
+  const fc = R.first_clear_minute;
+  el("rect", { x: x(fc) - 14, y: m.t, width: x(15) - x(fc) + 28, height: H - m.b - m.t, fill: css("--line"), opacity: .45 }, svg);
+  el("text", { x: x(fc) - 8, y: H - m.b - 8 }, svg, `a partir do min ${fc}, diferença clara`);
+  for (let v = -500; v <= 1500; v += 500) {
+    el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v === 0 ? css("--axis") : css("--line") }, svg);
+    el("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, svg, fmt(v, 0, true));
+  }
+  for (let i = 1; i <= 15; i++) el("text", { x: x(i), y: H - 12, "text-anchor": "middle" }, svg, i);
+  const series = [["eu", css("--eu"), "Eu"], ["ref", css("--ref"), "Referência"]];
+  for (const [k, col, name] of series) {
+    const vals = stat === "mean" ? c[`${k}_mean`] : c[`${k}_median`];
+    if (stat === "mean") {
+      const up = c[`${k}_hi`].map((v, i) => `${x(i + 1)},${y(v)}`), dn = c[`${k}_lo`].map((v, i) => `${x(i + 1)},${y(v)}`).reverse();
+      el("polygon", { points: up.concat(dn).join(" "), fill: col, opacity: .13 }, svg);
+    }
+    el("polyline", { points: vals.map((v, i) => `${x(i + 1)},${y(v)}`).join(" "), fill: "none", stroke: col,
+                     "stroke-width": 2.6, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    el("circle", { cx: x(15), cy: y(vals[14]), r: 4.5, fill: col }, svg);
+    const lbl = el("text", { x: x(15) + 10, y: y(vals[14]) + 4, "font-weight": 600, fill: col, style: `fill:${col};font-size:13px` }, svg, `${name} ${fmt(vals[14], 0, true)}`);
+  }
+  // camada de hover
+  const guide = el("line", { y1: m.t, y2: H - m.b, stroke: css("--ink2"), "stroke-dasharray": "3 3", opacity: 0 }, svg);
+  const dots = series.map(([, col]) => el("circle", { r: 5, fill: col, stroke: "#fff", "stroke-width": 2, opacity: 0 }, svg));
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  const tip = document.getElementById("tip"), fig = svg.parentElement;
+  const show = evt => {
+    const p = evt.touches ? evt.touches[0] : evt, box = svg.getBoundingClientRect();
+    const sx = (p.clientX - box.left) * W / box.width;
+    const i = Math.max(0, Math.min(14, Math.round((sx - m.l) / (x(2) - x(1)))));
+    const eu = stat === "mean" ? c.eu_mean[i] : c.eu_median[i], rf = stat === "mean" ? c.ref_mean[i] : c.ref_median[i];
+    guide.setAttribute("x1", x(i + 1)); guide.setAttribute("x2", x(i + 1)); guide.setAttribute("opacity", 1);
+    [eu, rf].forEach((v, j) => { dots[j].setAttribute("cx", x(i + 1)); dots[j].setAttribute("cy", y(v)); dots[j].setAttribute("opacity", 1); });
+    const gapLine = stat === "mean" ? `Diferença: <b>${fmt(c.gap[i])}</b> [${fmt(c.gap_lo[i])}; ${fmt(c.gap_hi[i])}]` : `Diferença: <b>${fmt(rf - eu)}</b>`;
+    tip.innerHTML = `<b>Minuto ${i + 1}</b><br>Referência: ${fmt(rf, 0, true)}<br>Eu: ${fmt(eu, 0, true)}<br>${gapLine}`;
+    const fb = fig.getBoundingClientRect(), px = box.left - fb.left + x(i + 1) * box.width / W;
+    tip.style.left = (px > fb.width * .6 ? px - tip.offsetWidth - 14 : px + 14) + "px";
+    tip.style.top = (box.top - fb.top + 40) + "px"; tip.style.opacity = 1;
+  };
+  const hide = () => { tip.style.opacity = 0; guide.setAttribute("opacity", 0); dots.forEach(d => d.setAttribute("opacity", 0)); };
+  hit.addEventListener("mousemove", show); hit.addEventListener("touchmove", show, { passive: true });
+  hit.addEventListener("touchstart", show, { passive: true });
+  hit.addEventListener("mouseleave", hide); hit.addEventListener("touchend", hide);
+  document.getElementById("curve-cap").textContent =
+    `${R.n.eu} partidas minhas · ${R.n.ref} de referência (${R.n.mirrored_matches} partidas espelhadas removidas). ` +
+    (stat === "mean" ? "Faixas = IC 95% por bootstrap." : "A mediana mostra a partida típica, menos puxada por massacres.");
+}
+
+function decomp(R) {
+  const svg = document.getElementById("decomp"), d = R.decomposition, gap = d.gap_total;
+  const parts = [...d.parts].sort((a, b) => (a.key === "rest") - (b.key === "rest") || b.value - a.value);
+  const W = 800, m = { l: 150, r: 150 }, x = scale(0, gap, m.l, W - m.r);
+  let acc = 0;
+  parts.forEach((p, i) => {
+    const yy = 14 + i * 40, col = p.key === "rest" ? css("--rest") : css("--ref");
+    el("text", { x: m.l - 12, y: yy + 17, "text-anchor": "end", style: "fill:" + css("--ink") + ";font-size:14px" }, svg, p.label);
+    el("rect", { x: x(0), y: yy + 4, width: x(gap) - x(0), height: 20, fill: css("--line"), opacity: .6 }, svg);
+    el("rect", { x: x(acc), y: yy + 4, width: Math.max(2, x(acc + p.value) - x(acc)), height: 20, fill: col }, svg);
+    el("text", { x: W - m.r + 12, y: yy + 18, style: "fill:" + css("--ink") + ";font-size:14px;font-weight:600" }, svg,
+       `${fmt(p.value, 0, true)} · ${Math.round(p.share_pct)}%`);
+    el("title", {}, svg.lastChild, `IC 95%: ${fmt(p.lo)} a ${fmt(p.hi)}`);
+    acc += p.value;
+  });
+  el("text", { x: x(0), y: 14 + parts.length * 40 + 14 }, svg, "0");
+  el("text", { x: x(gap), y: 14 + parts.length * 40 + 14, "text-anchor": "end" }, svg, fmt(gap));
+  svg.setAttribute("viewBox", `0 0 800 ${parts.length * 40 + 36}`);
+  document.getElementById("gap-title").textContent = fmt(gap);
+  document.getElementById("decomp-cap").textContent =
+    `R² = ${fmt(d.r2, 2)}, n = ${d.n_rows}. Cada CS de diferença anda junto com ~${fmt(d.gold_per_cs)} de ouro, o que inclui o que vem junto com o CS (prioridade de wave, placas, XP).`;
+}
+
+function players(R) {
+  const svg = document.getElementById("players"), pp = R.per_player;
+  const order = Object.keys(pp).sort((a, b) => pp[b].mean - pp[a].mean);
+  const W = 800, m = { l: 90, r: 130 }, x = scale(-1000, 3000, m.l, W - m.r), rowH = 38;
+  const H = order.length * rowH + 30;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  for (let v = -1000; v <= 3000; v += 1000) {
+    el("line", { x1: x(v), x2: x(v), y1: 0, y2: H - 24, stroke: v === 0 ? css("--axis") : css("--line") }, svg);
+    el("text", { x: x(v), y: H - 6, "text-anchor": "middle" }, svg, fmt(v, 0, true));
+  }
+  order.forEach((k, i) => {
+    const p = pp[k], yy = 18 + i * rowH, eu = k === "eu", col = eu ? css("--eu") : css("--ref");
+    const name = eu ? "Eu" : k.replace("Ref_", "Ref. ");
+    el("text", { x: m.l - 14, y: yy + 5, "text-anchor": "end", style: `fill:${eu ? col : css("--ink")};font-size:14px;font-weight:${eu ? 700 : 400}` }, svg, name);
+    el("line", { x1: x(p.lo), x2: x(p.hi), y1: yy, y2: yy, stroke: css("--ink"), "stroke-width": 2.5, "stroke-linecap": "round" }, svg);
+    el("rect", { x: x(p.mean) - 6, y: yy - 6, width: 12, height: 12, fill: col, stroke: css("--ink"), "stroke-width": 1.2, transform: `rotate(45 ${x(p.mean)} ${yy})` }, svg);
+    el("text", { x: W - m.r + 14, y: yy + 5, style: `fill:${css("--ink")};font-size:13px` }, svg, `${fmt(p.mean, 0, true)}  (n=${p.n})`);
+  });
+}
+
+function tableHTML(rows, fmtVal) {
+  return `<thead><tr><th>Métrica</th><th class="n">Eu</th><th class="n">Referência</th><th class="n">Diferença [IC 95%]</th><th>Clara?</th></tr></thead><tbody>` +
+    rows.map(([k, r]) => {
+      const big = Math.max(Math.abs(r.eu), Math.abs(r.ref)), dec = big >= 50 ? 0 : big >= 2 ? 1 : 2;
+      const f = (v, s) => fmtVal(k, v, s, dec);
+      const ci = isNaN(r.ci_lo) ? "" : ` <small>[${f(r.ci_lo, true)}; ${f(r.ci_hi, true)}]</small>`;
+      return `<tr><td>${r.label}</td><td class="n">${f(r.eu)}</td><td class="n">${f(r.ref)}</td>
+        <td class="n">${f(r.diff_ref_minus_eu, true)}${ci}</td>
+        <td class="${r.clear ? "" : "no"}">${r.clear ? "sim" : "não"}</td></tr>`;
+    }).join("") + "</tbody>";
+}
+
+function tables(R) {
+  const timeKeys = ["first_kill_s", "first_back_s"];
+  const pct = ["kill_by_5", "death_by_5", "kp_pct", "winrate"];
+  const f = (k, v, sign, dec) => timeKeys.includes(k) ? (sign ? `${fmt(v, 0, true)} s` : mmss(v))
+    : pct.includes(k) ? fmt(v, 1, sign) + (sign ? " pp" : "%") : fmt(v, dec, sign);
+  document.getElementById("early").innerHTML = tableHTML(Object.entries(R.early), f);
+  const rows = Object.entries(R.table);
+  rows.push(["winrate", { label: "Winrate", eu: R.winrate.eu * 100, ref: R.winrate.ref * 100,
+    diff_ref_minus_eu: (R.winrate.ref - R.winrate.eu) * 100, ci_lo: NaN, ci_hi: NaN, clear: false }]);
+  document.getElementById("table").innerHTML = tableHTML(rows, f);
+}
+
+fetch("results.json").then(r => r.json()).then(R => {
+  document.getElementById("n-eu").textContent = R.n.eu;
+  document.getElementById("n-ref").textContent = R.n.ref;
+  stats(R); decomp(R); players(R); tables(R);
+  let stat = "mean"; curve(R, stat);
+  document.querySelectorAll(".toggle button").forEach(b => b.addEventListener("click", () => {
+    stat = b.dataset.stat;
+    document.querySelectorAll(".toggle button").forEach(o => o.setAttribute("aria-pressed", o === b));
+    curve(R, stat);
+  }));
+}).catch(() => {
+  document.querySelector("main").insertAdjacentHTML("afterbegin",
+    '<p class="err">Não consegui ler results.json. Abra esta página por um servidor (ex.: <code>python -m http.server</code>) ou pelo GitHub Pages.</p>');
+});
+</script>
+</body>
+</html>
